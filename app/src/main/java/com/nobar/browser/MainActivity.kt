@@ -3,6 +3,7 @@ package com.nobar.browser
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebChromeClient
@@ -12,6 +13,7 @@ import android.webkit.WebViewClient
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -25,6 +27,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
 
     private val DEFAULT_URL = "about:blank"
+
+    // Distraction blocklist: each domain also covers its subdomains
+    private val BLOCKED = listOf(
+        "x.com", "twitter.com", "youtube.com", "youtu.be", "reddit.com", "redd.it"
+    )
+
+    private fun isBlocked(url: String): Boolean {
+        val host = Uri.parse(url).host?.lowercase()?.trimEnd('.') ?: return false
+        return BLOCKED.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun open(url: String) {
+        if (isBlocked(url)) showBlocked() else webView.loadUrl(url)
+    }
+
+    private fun showBlocked() {
+        Toast.makeText(this, "Blocked", Toast.LENGTH_SHORT).show()
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +67,7 @@ class MainActivity : AppCompatActivity() {
 
         val url = intent?.data?.toString() ?: DEFAULT_URL
         if (url != DEFAULT_URL) {
-            webView.loadUrl(url)
+            open(url)
         }
     }
 
@@ -66,8 +86,18 @@ class MainActivity : AppCompatActivity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                view.loadUrl(request.url.toString())
+                open(request.url.toString())
                 return true
+            }
+
+            // Catches redirects, back/forward and in-page navigation
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (isBlocked(url)) {
+                    view.stopLoading()
+                    view.loadUrl("about:blank")
+                    showBlocked()
+                }
+                updateNavButtons()
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -108,7 +138,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        intent?.data?.toString()?.let { webView.loadUrl(it) }
+        intent?.data?.toString()?.let { open(it) }
     }
 
     override fun onBackPressed() {
